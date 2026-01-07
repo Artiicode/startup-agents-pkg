@@ -18,6 +18,11 @@ services:
     ports: ["5432:5432"]
     volumes:
       - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentos -d agentos"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
 
   ollama:
     image: ollama/ollama:latest
@@ -32,8 +37,10 @@ services:
     build:
       context: ./backend
     environment:
-      # DATABASE_URL: postgresql+psycopg://agentos:agentos@postgres:5432/agentos
+      # Default to SQLite for fastest local start.
       DATABASE_URL: sqlite:///./data/app.db
+      # To use Postgres:
+      # DATABASE_URL: postgresql+psycopg://agentos:agentos@postgres:5432/agentos
       REDIS_URL: redis://redis:6379/0
       QDRANT_URL: http://qdrant:6333
       OLLAMA_BASE_URL: http://ollama:11434
@@ -41,11 +48,17 @@ services:
       DOCKER_SOCKET: /var/run/docker.sock
     ports: ["8000:8000"]
     volumes:
-      # Needed to spawn/restart worker containers from inside backend
       - /var/run/docker.sock:/var/run/docker.sock
-      # Persist sqlite if you switch DATABASE_URL to sqlite
       - ./backend/data:/app/data
-    depends_on: [redis, qdrant, postgres, ollama]
+    depends_on:
+      redis:
+        condition: service_started
+      qdrant:
+        condition: service_started
+      ollama:
+        condition: service_started
+      postgres:
+        condition: service_healthy
 
   frontend:
     build:

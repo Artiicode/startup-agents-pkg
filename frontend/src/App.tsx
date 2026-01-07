@@ -50,8 +50,13 @@ export default function App() {
 
   const spawnAgents = async () => {
     if (!projectId) return
-    await fetch(`${API_BASE}/api/projects/${projectId}/spawn`, { method: 'POST' })
+    await fetch(`${API_BASE}/api/projects/${projectId}/plan_spawn`, { method: 'POST' })
     await refreshProject(projectId)
+  }
+
+  const autoTasks = async () => {
+    if (!projectId) return
+    await fetch(`${API_BASE}/api/projects/${projectId}/auto_tasks`, { method: 'POST' })
   }
 
   const send = () => {
@@ -88,7 +93,10 @@ export default function App() {
               <div style={{ opacity: 0.8, fontSize: 12 }}>ID: {projectId}</div>
               <div style={{ marginTop: 6 }}>{project?.goal}</div>
             </div>
-            <button onClick={spawnAgents}>Spawn Agents</button>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={spawnAgents}>Plan & Spawn Agents</button>
+              <button onClick={autoTasks}>Auto Tasks</button>
+            </div>
           </div>
 
           <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 12 }}>

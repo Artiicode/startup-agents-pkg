@@ -24,10 +24,15 @@ def get_project(project_id: str):
         raise HTTPException(status_code=404, detail="project not found")
     return p
 
-@router.post("/projects/{project_id}/spawn")
-def spawn(project_id: str):
+@router.post("/projects/{project_id}/plan_spawn")
+async def plan_spawn(project_id: str):
     try:
-        agents = orch.spawn_project_agents(project_id)
+        agents = await orch.auto_plan_and_spawn(project_id)
         return {"agents": agents}
     except ValueError:
         raise HTTPException(status_code=404, detail="project not found")
+
+@router.post("/projects/{project_id}/auto_tasks")
+async def auto_tasks(project_id: str):
+    summary = await orch.auto_breakdown_and_dispatch(project_id)
+    return summary

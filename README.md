@@ -33,6 +33,9 @@ docker compose up -d ollama qdrant redis postgres
 ```
 
 ### 4) Start backend + frontend
+
+> Default DB in docker-compose is **SQLite** to avoid Postgres startup timing issues.
+> To use Postgres, change `DATABASE_URL` in `docker-compose.yml` and restart.
 Option A) Docker (recommended for consistent env):
 ```bash
 docker compose up -d backend frontend
@@ -98,3 +101,9 @@ Backend:
 - Approval gates for high-risk tools (shell/docker/file writes)
 - Richer agent collaboration (explicit "handoff" + "spec" artifacts)
 - Observability timeline + replay UI
+
+
+## UI flow
+- Create Project
+- Click **Plan & Spawn Agents** (dynamic prompts per project)
+- Click **Auto Tasks** (orchestrator decomposes goal and dispatches to workers)
