@@ -1,0 +1,78 @@
+from __future__ import annotations
+
+import json
+import os
+import time
+from typing import Dict, Any, List
+
+import httpx
+from redis import Redis
+
+AGENT_ID = os.environ["AGENT_ID"]
+PROJECT_ID = os.environ["PROJECT_ID"]
+AGENT_ROLE = os.environ.get("AGENT_ROLE", "worker")
+AGENT_NAME = os.environ.get("AGENT_NAME", "Worker")
+REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://ollama:11434").rstrip("/")
+WORKER_MODEL = os.environ.get("WORKER_MODEL", "llama3.1:8b")
+
+def stream_key_for_agent(agent_id: str) -> str:
+    return f"agent:{agent_id}:tasks"
+
+def stream_key_for_project(project_id: str) -> str:
+    return f"project:{project_id}:events"
+
+SYSTEM_PROMPTS = {
+    "frontend": "You are a senior frontend engineer. Provide clean React code and clear structure. Keep it concise.",
+    "backend": "You are a senior backend engineer. Provide maintainable FastAPI code and clear APIs. Keep it concise.",
+    "designer": "You are a pragmatic UI/UX designer. Provide concise specs and UI guidance.",
+    "game_engineer": "You are a game engineer. Provide architecture and core loop suggestions.",
+    "game_designer": "You are a game designer. Provide mechanics, UX, and fun factor ideas.",
+}
+
+def ollama_chat(messages: List[Dict[str, str]]) -> str:
+    url = f"{OLLAMA_BASE_URL}/api/chat"
+    payload = {"model": WORKER_MODEL, "messages": messages, "stream": False, "options": {"temperature": 0.2}}
+    with httpx.Client(timeout=180) as client:
+        r = client.post(url, json=payload)
+        r.raise_for_status()
+        return r.json()["message"]["content"]
+
+def main():
+    r = Redis.from_url(REDIS_URL, decode_responses=True)
+    agent_stream = stream_key_for_agent(AGENT_ID)
+    project_stream = stream_key_for_project(PROJECT_ID)
+
+    last_id = "0-0"
+    sys = SYSTEM_PROMPTS.get(AGENT_ROLE, f"You are a helpful software agent in role: {AGENT_ROLE}. Keep responses concise.")
+
+    # announce online
+    r.xadd(project_stream, {"data": json.dumps({"type":"agent_status","agent_id":AGENT_ID,"name":AGENT_NAME,"role":AGENT_ROLE,"status":"online"}, ensure_ascii=False)})
+
+    while True:
+        res = r.xread({agent_stream: last_id}, block=15000, count=10)
+        if not res:
+            continue
+        for _sname, entries in res:
+            for entry_id, fields in entries:
+                last_id = entry_id
+                data = json.loads(fields["data"])
+                if data.get("type") != "task":
+                    continue
+
+                title = data.get("title","")
+                desc = data.get("description","")
+
+                prompt = [
+                    {"role":"system","content": sys},
+                    {"role":"user","content": f"Task: {title}\n\n{desc}\n\nReturn: (1) approach, (2) next concrete steps, (3) any questions."}
+                ]
+                try:
+                    answer = ollama_chat(prompt)
+                except Exception as e:
+                    answer = f"[{AGENT_NAME}] Error calling LLM: {e}"
+
+                r.xadd(project_stream, {"data": json.dumps({"type":"message","sender":AGENT_NAME,"content":answer}, ensure_ascii=False)})
+
+if __name__ == "__main__":
+    main()

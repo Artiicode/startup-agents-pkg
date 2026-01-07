@@ -1,0 +1,61 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  qdrant:
+    image: qdrant/qdrant:v1.10.1
+    ports: ["6333:6333"]
+    volumes:
+      - qdrant_data:/qdrant/storage
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: agentos
+      POSTGRES_PASSWORD: agentos
+      POSTGRES_DB: agentos
+    ports: ["5432:5432"]
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  ollama:
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    volumes:
+      - ollama_data:/root/.ollama
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      # DATABASE_URL: postgresql+psycopg://agentos:agentos@postgres:5432/agentos
+      DATABASE_URL: sqlite:///./data/app.db
+      REDIS_URL: redis://redis:6379/0
+      QDRANT_URL: http://qdrant:6333
+      OLLAMA_BASE_URL: http://ollama:11434
+      AGENT_WORKER_IMAGE: agentos-agent-worker:dev
+      DOCKER_SOCKET: /var/run/docker.sock
+    ports: ["8000:8000"]
+    volumes:
+      # Needed to spawn/restart worker containers from inside backend
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Persist sqlite if you switch DATABASE_URL to sqlite
+      - ./backend/data:/app/data
+    depends_on: [redis, qdrant, postgres, ollama]
+
+  frontend:
+    build:
+      context: ./frontend
+    environment:
+      VITE_API_BASE_URL: http://localhost:8000
+    ports: ["5173:5173"]
+    depends_on: [backend]
+
+volumes:
+  qdrant_data:
+  pg_data:
+  ollama_data:
