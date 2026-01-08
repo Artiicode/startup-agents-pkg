@@ -50,6 +50,8 @@ class Message(Base):
     project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id"), index=True)
 
     sender: Mapped[str] = mapped_column(String(200))  # "user" | agent name
+    sender_agent_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    recipient_agent_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     content: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

@@ -38,6 +38,7 @@ class DockerAgentManager:
             "QDRANT_URL": settings.qdrant_url,
             "OLLAMA_BASE_URL": settings.ollama_base_url,
             "WORKER_MODEL": settings.worker_model,
+            "BACKEND_URL": settings.backend_base_url,
         }
 
         # network: use default compose network if present; docker SDK can join by name.
