@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     redis_url: str = "redis://redis:6379/0"
     qdrant_url: str = "http://qdrant:6333"
     ollama_base_url: str = "http://ollama:11434"
+    backend_base_url: str = "http://backend:8000"
 
     # Worker control
     agent_worker_image: str = "agentos-agent-worker:dev"

@@ -23,8 +23,9 @@ ROLE_SLOTS = [
 
 DEFAULT_ORCH_SYSTEM = (
     "You are the Orchestrator for a multi-agent project. "
-    "You clarify requirements, design the team, break work into tasks, and route tasks to agents. "
-    "Be concise. If info is missing, ask up to 3 questions."
+    "You independently make sensible, trendy product decisions, design the team, break work into tasks, "
+    "and route tasks to agents. "
+    "Be concise, assume reasonable defaults, and avoid asking questions unless a blocker exists."
 )
 
 # Fallback only when LLM planning fails.
@@ -144,7 +145,10 @@ class Orchestrator:
 
     async def auto_plan_and_spawn(self, project_id: str) -> List[dict]:
         specs = await self.generate_agent_specs(project_id)
-        return self.upsert_agents_and_spawn(project_id, specs)
+        created = self.upsert_agents_and_spawn(project_id, specs)
+        for agent in created:
+            self._send_context_sync(project_id, agent["id"], agent["role"])
+        return created
 
     async def handle_user_message(self, project_id: str, user_text: str) -> Dict[str, str]:
         with db_session() as s:
@@ -224,6 +228,7 @@ Respond as Orchestrator."}
         return {"created": created, "assigned": assigned}
 
     def dispatch_task_to_agent(self, project_id: str, agent_id: str, role: str, title: str, description: str) -> None:
+        context = self._project_context(project_id)
         xadd(stream_key_for_agent(agent_id), {
             "type": "task",
             "project_id": project_id,
@@ -231,7 +236,61 @@ Respond as Orchestrator."}
             "role": role,
             "title": title,
             "description": description,
+            "context": context,
         })
+
+    def send_agent_message(
+        self,
+        project_id: str,
+        sender_agent_id: str,
+        target_role: str | None,
+        target_agent_id: str | None,
+        content: str,
+    ) -> Dict[str, str]:
+        with db_session() as s:
+            sender = s.get(Agent, sender_agent_id)
+            if not sender:
+                raise ValueError("sender not found")
+            target = None
+            if target_agent_id:
+                target = s.get(Agent, target_agent_id)
+            elif target_role:
+                target = s.query(Agent).filter_by(project_id=project_id, role=target_role).first()
+
+            if not target:
+                msg = f"[Orchestrator] No agent found for role '{target_role}'." if target_role else "[Orchestrator] No target agent found."
+                s.add(Message(project_id=project_id, sender="Orchestrator", content=msg))
+                s.commit()
+                xadd(stream_key_for_project(project_id), {"type": "message", "sender": "Orchestrator", "content": msg})
+                return {"status": "orchestrator_notice"}
+
+            s.add(Message(
+                project_id=project_id,
+                sender=sender.name,
+                sender_agent_id=sender.id,
+                recipient_agent_id=target.id,
+                content=content,
+            ))
+            s.commit()
+
+            context = self._project_context(project_id)
+            xadd(stream_key_for_agent(target.id), {
+                "type": "message",
+                "project_id": project_id,
+                "agent_id": target.id,
+                "role": target.role,
+                "from_agent": sender.name,
+                "content": content,
+                "context": context,
+            })
+
+            xadd(stream_key_for_project(project_id), {
+                "type": "message",
+                "sender": sender.name,
+                "content": f"@{target.name}: {content}",
+            })
+
+            return {"status": "sent", "target_agent_id": target.id}
 
     def _project_goal(self, project_id: str) -> str:
         with db_session() as s:
@@ -244,6 +303,39 @@ Respond as Orchestrator."}
             if not p:
                 return []
             return [{"id": a.id, "name": a.name, "role": a.role} for a in p.agents]
+
+    def _project_context(self, project_id: str) -> str:
+        with db_session() as s:
+            messages = (
+                s.query(Message)
+                .filter_by(project_id=project_id)
+                .order_by(Message.created_at.desc())
+                .limit(20)
+                .all()
+            )
+            tasks = (
+                s.query(Task)
+                .filter_by(project_id=project_id)
+                .order_by(Task.created_at.desc())
+                .limit(10)
+                .all()
+            )
+
+        messages = list(reversed(messages))
+        transcript = "\n".join([f"{m.sender}: {m.content}" for m in messages])
+        task_lines = [f"- {t.title} [{t.status}]" for t in tasks]
+        tasks_summary = "\n".join(task_lines)
+        return f"Recent messages:\n{transcript}\n\nRecent tasks:\n{tasks_summary}"
+
+    def _send_context_sync(self, project_id: str, agent_id: str, role: str) -> None:
+        context = self._project_context(project_id)
+        xadd(stream_key_for_agent(agent_id), {
+            "type": "context",
+            "project_id": project_id,
+            "agent_id": agent_id,
+            "role": role,
+            "context": context,
+        })
 
     def _extract_json(self, text: str) -> str:
         m = re.search(r"\{.*\}", text, re.DOTALL)
